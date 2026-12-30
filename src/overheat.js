@@ -11,7 +11,7 @@ const RUN_MIN = 15; // each start runs this long, then the car switches it off
 const WAIT_MIN = 20; // minimum gap between two starts
 const MAX_STARTS = 8; // at most this many starts per 24 hours (2 hours of A/C)
 const MIN_BATTERY = 30; // % : never run the A/C below this
-const COMMAND_GAP_MS = 5000; // pause between the blind and A/C commands
+const COMMAND_GAP_MS = 20000; // pause between the A/C and blind commands
 const REOPEN_TRIES = 3; // how many checks may try to reopen the blind while driving
 
 // If this Worker closed the blind, reopen it once the car is being driven.
@@ -87,22 +87,40 @@ export async function protectCabin(client, env, vin, car, status, dryRun, log, f
   // Saved before sending, so a failed command still counts towards the limits.
   await env.STATE.put(key, JSON.stringify(state));
 
+  const tag = `car …${vin.slice(-6)}`;
+
+  // 1. A/C first, because it matters most. A failure must not stop the blind closing.
+  try {
+    await client.startClimate(vin, TARGET_C, RUN_MIN);
+    log(`${tag} A/C start sent (${RUN_MIN} min, ${TARGET_C}°C)`);
+  } catch (err) {
+    if (err instanceof SessionLost) throw err;
+    log(`${tag} A/C failed: ${err.message}`);
+  }
+
+  // 2. Give the car time to act, then ask it whether the A/C is really on.
+  await new Promise((resolve) => setTimeout(resolve, COMMAND_GAP_MS));
+  try {
+    const now = await client.status(vin);
+    const on = ["1", "true"].includes(String(now.additionalVehicleStatus?.climateStatus?.preClimateActive).toLowerCase());
+    log(`${tag} ${on ? "A/C is on" : "A/C not reported on yet"}`);
+  } catch (err) {
+    if (err instanceof SessionLost) throw err;
+    log(`${tag} could not check the A/C: ${err.message}`);
+  }
+
+  // 3. Then the roof blind.
   const closeBlind = /^(on|true|1|yes)$/i.test(String(env.OVERHEAT_BLIND ?? "").trim());
   // The car reports "1" when the blind is already closed.
   if (closeBlind && String(status.additionalVehicleStatus?.climateStatus?.curtainOpenStatus) !== "1") {
-    // A blind failure must never stop the A/C from starting.
     try {
       await client.setSunshade(vin, false);
       // Remember that we closed it, so it can be reopened when you drive.
       await env.STATE.put(`blind:${vin}`, JSON.stringify({ tries: 0 }));
-      log(`car …${vin.slice(-6)} roof blind close sent`);
+      log(`${tag} roof blind close sent`);
     } catch (err) {
       if (err instanceof SessionLost) throw err;
-      log(`car …${vin.slice(-6)} roof blind failed: ${err.message}`);
+      log(`${tag} roof blind failed: ${err.message}`);
     }
-    await new Promise((resolve) => setTimeout(resolve, COMMAND_GAP_MS));
   }
-
-  await client.startClimate(vin, TARGET_C, RUN_MIN);
-  log(`car …${vin.slice(-6)} A/C start sent (${RUN_MIN} min, ${TARGET_C}°C)`);
 }
