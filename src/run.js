@@ -151,7 +151,7 @@ async function checkCars(client, env, config, done) {
         else await env.STATE.delete(key);
       }
       // Skipped on a tick that sent the sentry command, so two commands never collide.
-      if (action !== "enable") await protectCabin(client, env, vin, car, status, config.dryRun, log);
+      if (action !== "enable") await protectCabin(client, env, vin, car, status, config.dryRun, log, config.fences);
       done.add(vin);
     } catch (err) {
       if (err instanceof SessionLost) throw err;

@@ -3,6 +3,7 @@
 // The command formats follow Fryyyyy/zeekr_homeassistant (climate.py, cover.py).
 
 import { SessionLost } from "./zeekr.js";
+import { insideFence } from "./sentry.js";
 
 const ON_AT_C = 40; // default trigger temperature (override with OVERHEAT_TEMP, or "off")
 const TARGET_C = 24; // temperature the A/C aims for
@@ -63,13 +64,19 @@ export function decideOverheat(car, status, state, onAt, now = Date.now()) {
   return { start: true, reason: `${seen}, starting A/C`, state: { since: s.since, count: s.count + 1, last: now } };
 }
 
-export async function protectCabin(client, env, vin, car, status, dryRun, log) {
+export async function protectCabin(client, env, vin, car, status, dryRun, log, fences = []) {
   // Runs even if the overheat feature was since switched off.
   await reopenBlind(client, env, vin, car, status, dryRun, log);
 
   const setting = String(env.OVERHEAT_TEMP ?? "").trim();
   if (setting.toLowerCase() === "off") return;
   const onAt = Number(setting) || ON_AT_C;
+
+  // OVERHEAT_SKIP lists geofence names (e.g. "Home") where the protection stays off.
+  const names = String(env.OVERHEAT_SKIP ?? "").toLowerCase().split(",").map((n) => n.trim()).filter(Boolean);
+  const skipped = fences.filter((f) => names.includes(f.name.toLowerCase()));
+  const here = car.position && insideFence(car.position, skipped);
+  if (here) return log(`car …${vin.slice(-6)} overheat: inside "${here.name}", skipped`);
 
   const key = `overheat:${vin}`;
   const before = await env.STATE.get(key, { type: "json" });
