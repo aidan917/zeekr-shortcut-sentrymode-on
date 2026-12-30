@@ -4,6 +4,7 @@
 import { ABOUT, TAG } from "./about.js";
 import { APP_CONSTANTS } from "./app-constants.js";
 import { SessionLost, ZeekrClient } from "./zeekr.js";
+import { protectCabin } from "./overheat.js";
 import { decide, distanceM, parseGeofences, readCar } from "./sentry.js";
 
 // Every log line carries the version, so a pasted log says which code wrote it.
@@ -149,6 +150,8 @@ async function checkCars(client, env, config, done) {
         if (parking) await env.STATE.put(key, JSON.stringify(parking));
         else await env.STATE.delete(key);
       }
+      // Skipped on a tick that sent the sentry command, so two commands never collide.
+      if (action !== "enable") await protectCabin(client, env, vin, car, status, config.dryRun, log);
       done.add(vin);
     } catch (err) {
       if (err instanceof SessionLost) throw err;

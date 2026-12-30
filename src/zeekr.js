@@ -265,6 +265,29 @@ export class ZeekrClient {
     return r.data ?? {};
   }
 
+  // Same command the Home Assistant integration sends to start the A/C remotely.
+  async startClimate(vin, temp, minutes) {
+    const serviceParameters = [
+      { key: "AC", value: "true" },
+      { key: "AC.temp", value: temp.toFixed(1) },
+      { key: "AC.duration", value: String(minutes) },
+    ];
+    const r = await this.app("POST", "ms-remote-control/v1.0/remoteControl/control", {
+      vin,
+      body: { command: "start", serviceId: "ZAF", setting: { serviceParameters } },
+    });
+    if (!r.success) throw new ZeekrError(`A/C command rejected ${brief(r)}`);
+  }
+
+  // Same commands the Home Assistant integration sends for the roof blind ("stop" = close, "start" = open).
+  async setSunshade(vin, open) {
+    const r = await this.app("POST", "ms-remote-control/v1.0/remoteControl/control", {
+      vin,
+      body: { command: open ? "start" : "stop", serviceId: "RWS", setting: { serviceParameters: [{ key: "target", value: "sunshade" }] } },
+    });
+    if (!r.success) throw new ZeekrError(`blind command rejected ${brief(r)}`);
+  }
+
   // Same command the Home Assistant integration sends to switch Sentry Mode on.
   async startSentry(vin) {
     const r = await this.app("POST", "ms-remote-control/v1.0/remoteControl/control", {
